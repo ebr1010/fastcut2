@@ -692,7 +692,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.13.1</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.13.2</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -2515,10 +2515,17 @@ function pendSuggestEp(it){
   const num=n<10?'0'+n:String(n);
   return cat?P+'-'+cat+'-'+num:P+num;
 }
+let _pendDbLoading=false;
 function renderPending(){
   const box=document.getElementById('pend-box');
   if(!box)return;
   if(!_pending.length){box.style.display='none';return;}
+  // 登録済み一覧（_dbCache）は データベースタブを開くまで空。番号の計算と二重登録チェックに必要なので先に読む
+  if(!_dbCache.length&&_db){
+    if(!_pendDbLoading){_pendDbLoading=true;dbAll().then(a=>{_dbCache=a;_pendDbLoading=false;renderPending();}).catch(()=>{_pendDbLoading=false;});}
+    box.style.display='';document.getElementById('pend-cnt').textContent='（'+_pending.length+'件・登録済み一覧を読込中…）';
+    document.getElementById('pend-list').innerHTML='';return;
+  }
   box.style.display='';
   document.getElementById('pend-cnt').textContent='（'+_pending.length+'件）';
   const have=new Set(_dbCache.map(r=>r.videoId).filter(Boolean));
@@ -2543,6 +2550,7 @@ function _pendDone(vid){
 }
 async function pendRegister(i,replace,quiet){
   const it=_pending[i];if(!it)return false;
+  if(!_dbCache.length)_dbCache=await dbAll();
   const inp=[...document.querySelectorAll('#pend-list .pend-ep')].find(x=>x.dataset.vid===it.videoId);
   if(inp)it._ep=inp.value.trim();
   const ep=(it._ep||'').trim();
@@ -2574,6 +2582,7 @@ async function pendRegister(i,replace,quiet){
   }catch(e){toast('登録失敗: '+_jpErr(e),'err');return false;}
 }
 async function pendRegisterAll(){
+  if(!_dbCache.length)_dbCache=await dbAll();
   const have=new Set(_dbCache.map(r=>r.videoId).filter(Boolean));
   document.querySelectorAll('#pend-list .pend-ep').forEach(inp=>{const it=_pending.find(x=>x.videoId===inp.dataset.vid);if(it)it._ep=inp.value.trim();});
   const targets=_pending.filter(it=>!have.has(it.videoId)&&(it._ep||'').trim());
@@ -2581,7 +2590,9 @@ async function pendRegisterAll(){
   if(!confirm(targets.length+'件をまとめて登録します。\n'+targets.map(t=>t._ep+'  '+t.title.slice(0,40)).join('\n')))return;
   let ok=0;
   for(const it of targets){
-    if(await pendRegister(_pending.indexOf(it),false,true))ok++;
+    // 登録のたびに TimeNote から一覧が送り直されて別オブジェクトになるので、videoId で探す
+    const idx=_pending.findIndex(x=>x.videoId===it.videoId);
+    if(idx>=0&&await pendRegister(idx,false,true))ok++;
   }
   toast(ok+'件を登録しました','ok');
   renderPending();
@@ -4107,8 +4118,10 @@ async function _ghFetchFile(path){
   let text;
   if(!json.content||json.content.trim()===''){
     if(!json.download_url)throw new Error('データが空です (サイズ: '+json.size+' バイト)');
-    const dlUrl=json.download_url+(json.download_url.includes('?')?'&':'?')+'_='+ts;
-    const dl=await fetch(dlUrl);
+    // download_url（raw.githubusercontent.com）は数分キャッシュされて古い中身が返ることがある。
+    // 同じ API を raw 形式で読めば最新（100MBまで）。だめなときだけ download_url に戻る
+    let dl=await fetch(url,{headers:{'Authorization':'token '+_ghCfg.token,'Accept':'application/vnd.github.raw'}});
+    if(!dl.ok){const dlUrl=json.download_url+(json.download_url.includes('?')?'&':'?')+'_='+ts;dl=await fetch(dlUrl);}
     if(!dl.ok)throw new Error('ファイルダウンロード失敗 (HTTP '+dl.status+')');
     text=await dl.text();
   }else{
@@ -4240,6 +4253,7 @@ async function ghPut(videos,sha){
     deletedTagNames:[..._deletedTagNames],deletedSubNames:[..._deletedSubNames],
     deletedRats:[..._deletedRats]};
   await _ghWriteFile(_ghCfg.path,payload,sha,'FASTCUT sync '+new Date().toISOString().slice(0,16));
+  try{localStorage.setItem('fc_gh_last_push',String(Date.now()));}catch{}
 }
 
 // ── GitHubから更新（リモート優先・プッシュなし）─────────────────────────────
@@ -4278,7 +4292,9 @@ async function ghPull(){
 
     // ── リモートに存在しないローカルレコードを削除（他デバイスの削除を反映）
     const remoteRatsSet=new Set(remote.data.map(r=>r.registeredAt).filter(Boolean));
-    const toDeleteLocally=local.filter(r=>r.registeredAt&&!remoteRatsSet.has(r.registeredAt));
+    // 一度もGitHubに上げていない新しいレコード（syncId未同期）は消さない。まだプッシュ前なだけなので
+    const _recentPush=Date.now()-(+(localStorage.getItem('fc_gh_last_push')||0))<10*60*1000;
+    const toDeleteLocally=_recentPush?[]:local.filter(r=>r.registeredAt&&!remoteRatsSet.has(r.registeredAt)&&r.syncId&&_syncedIds.has(r.syncId));
     let deletedLocalCount=0;
     for(const r of toDeleteLocally){
       _deletedRats.add(r.registeredAt);
@@ -7266,7 +7282,9 @@ document.addEventListener('DOMContentLoaded',()=>{
 
   // TimeNote 📥（YCS内製版）で取得した登録待ち
   window.addEventListener('ynp-pending',(e)=>{
+    const keep=new Map(_pending.map(x=>[x.videoId,x._ep]));  // 手で直した番号は保つ
     _pending=(e.detail?.items||[]).sort((a,b)=>(a.streamStart||'').localeCompare(b.streamStart||''));
+    _pending.forEach(x=>{if(keep.get(x.videoId)!=null)x._ep=keep.get(x.videoId);});
     renderPending();
   });
 
