@@ -683,12 +683,16 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 .wr-evidence-item{font-size:11px;color:#cbd5e1;padding:4px 8px;background:rgba(255,255,255,.04);border-left:2px solid rgba(56,189,248,.4);border-radius:0 3px 3px 0;line-height:1.4}
 .wr-variants{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:6px}
 .wr-variant{font-size:10px;padding:1px 6px;border-radius:3px;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.3);color:#7dd3fc}
+/* スパチャ等の種類バッジ */
+.sc-badge{display:inline-block;font-size:10px;line-height:1.4;padding:0 5px;margin-right:5px;border-radius:3px;white-space:nowrap;vertical-align:1px;background:rgba(255,200,60,.14);color:#f0c050;border:1px solid rgba(240,192,80,.35)}
+.sc-badge.sc-milestone,.sc-badge.sc-member{background:rgba(80,200,120,.12);color:#6fd49a;border-color:rgba(111,212,154,.35)}
+.sc-badge.sc-gift{background:rgba(160,120,255,.13);color:#b89cff;border-color:rgba(184,156,255,.35)}
 </style>
 </head>
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.13.0</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.13.1</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -877,7 +881,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
     <div class="sm-group">
       <button class="sm-btn active" id="sm-all"  onclick="setSearchMode('all')">全て</button>
       <button class="sm-btn"        id="sm-tr"   onclick="setSearchMode('tr')">🎤 音声</button>
-      <button class="sm-btn"        id="sm-chat" onclick="setSearchMode('chat')">💬 コメント</button>
+      <button class="sm-btn"        id="sm-chat" onclick="setSearchMode('chat')" title="普通のコメントだけ（スパチャ・メンバー歴などは 💎 SC/マイル で見る）">💬 コメント</button>
     </div>
     <button class="sm-btn" id="sm-sc" onclick="toggleScMode()" style="border:1px solid var(--r3);border-radius:var(--rad);padding:4px 10px;font-size:11px;background:none;color:var(--t1);cursor:pointer;font-family:var(--bf)">💎 SC/マイル</button>
     <div class="db-search-group">
@@ -2542,7 +2546,7 @@ async function pendRegister(i,replace,quiet){
   const inp=[...document.querySelectorAll('#pend-list .pend-ep')].find(x=>x.dataset.vid===it.videoId);
   if(inp)it._ep=inp.value.trim();
   const ep=(it._ep||'').trim();
-  const chatData=(it.chatData||[]).map(c=>({sec:c.sec,username:c.username,message:c.message,donated:c.donated??null}));
+  const chatData=(it.chatData||[]).map(c=>({sec:c.sec,username:c.username,message:c.message,donated:c.donated??null,...(c.type?{type:c.type}:{})}));
   const trData=(it.trData||[]).map(t=>({sec:t.sec,text:t.text}));
   try{
     const old=_dbCache.find(r=>r.videoId===it.videoId);
@@ -3234,13 +3238,32 @@ function copyHits(id){
   });
   navigator.clipboard.writeText(lines.join('\n')).then(()=>toast('コピー完了 ('+lines.length+'件)','ok')).catch(()=>toast('コピー失敗','err'));
 }
+// ─── スパチャ等の種類（TimeNote取込の type。無ければ donated から推定） ───
+const _SC_TYPE={sc:'💴 スパチャ',sticker:'🏷 ステッカー',milestone:'🎖 メンバー歴',member:'🎉 新規メンバー',gift:'🎁 ギフト'};
+function _scKind(c){
+  if(c.type&&_SC_TYPE[c.type])return c.type;
+  const d=String(c.donated||''),m=(c.message||'').toLowerCase();
+  if(!d&&!m.startsWith('[sc:')&&!m.startsWith('donated'))return null;
+  if(/メンバー歴|member for/i.test(d))return'milestone';
+  if(/ギフト|gift/i.test(d))return'gift';
+  if(/[￥¥$€£₩]|\d/.test(d))return'sc';
+  return d?'member':'sc';
+}
+function _scBadge(c){
+  const k=_scKind(c);if(!k)return'';
+  const amt=(k==='sc'||k==='sticker')&&c.donated?' '+c.donated:'';
+  return'<span class="sc-badge sc-'+k+'">'+_SC_TYPE[k]+esc(amt)+'</span>';
+}
+function _chatHit(c,vid){
+  return{sec:c.sec,rawMsg:c.message,uname:c.username,txt:'@'+c.username+' '+_renderMsg(c.message),vid,badge:_scBadge(c)};
+}
 function makeHitRow(h,kw){
   const t=fmtSec(h.sec);
   const link=h.vid?'<a href="javascript:void(0)" onclick="ytSeek(\''+h.vid+'\','+Math.floor(h.sec)+')" style="cursor:pointer">'+esc(t)+'</a>':esc(t);
   const content=h.rawMsg!==undefined
     ?(h.uname?'@'+esc(h.uname)+' ':'')+_renderMsgHtml(h.rawMsg,kw)
     :hlStr(h.txt,kw);
-  return'<div class="db-hit"><div class="tc">'+link+'</div><div class="db-hit-txt">'+content+'</div></div>';
+  return'<div class="db-hit"><div class="tc">'+link+'</div><div class="db-hit-txt">'+(h.badge||'')+content+'</div></div>';
 }
 
 function renderDB(records,q,acct){
@@ -3487,7 +3510,8 @@ function renderDB(records,q,acct){
         let userHits=chatData.filter(c=>matchUser(c.username));
         if(q)userHits=userHits.filter(c=>_fns.every(fn=>fn(_stripStamps(c.message))));
         if(_scMode)userHits=userHits.filter(_isSC);
-        userHits=userHits.map(c=>({sec:c.sec,rawMsg:c.message,uname:c.username,txt:'@'+c.username+' '+_renderMsg(c.message),vid:_vid})).sort((a,b)=>a.sec-b.sec);
+        else if(_searchMode==='chat')userHits=userHits.filter(c=>!_isSC(c));
+        userHits=userHits.map(c=>_chatHit(c,_vid)).sort((a,b)=>a.sec-b.sec);
         if(userHits.length){
           const cap=5,over=userHits.length-cap;
           hitsHtml='<div class="db-hits">'+userHits.slice(0,cap).map(h=>makeHitRow(h,q)).join('')
@@ -3498,8 +3522,8 @@ function renderDB(records,q,acct){
       }else if(q){
         const _chkQ=_dbMatchFn?_dbMatch:t=>t.toLowerCase().includes(ql);
         const chatHits=_searchMode!=='tr'
-          ?chatData.filter(c=>_chkQ(_stripStamps(c.message))&&(!_scMode||_isSC(c)))
-            .map(c=>({sec:c.sec,rawMsg:c.message,uname:c.username,txt:'@'+c.username+' '+_renderMsg(c.message),vid:_vid}))
+          ?chatData.filter(c=>_chkQ(_stripStamps(c.message))&&(_scMode?_isSC(c):(_searchMode!=='chat'||!_isSC(c))))
+            .map(c=>_chatHit(c,_vid))
           :[];
         const trHits=_searchMode!=='chat'&&!_scMode
           ?trData.filter(t=>_chkQ(t.text)).map(t=>({sec:t.sec,txt:t.text,vid:_vid}))
@@ -3513,12 +3537,12 @@ function renderDB(records,q,acct){
             +'</div>';
         }
       }else if(_scMode){
-        const scHits=chatData.filter(_isSC).map(c=>({sec:c.sec,rawMsg:c.message,uname:c.username,txt:'@'+c.username+' '+_renderMsg(c.message),vid:_vid})).sort((a,b)=>a.sec-b.sec);
+        const scHits=chatData.filter(_isSC).map(c=>_chatHit(c,_vid)).sort((a,b)=>a.sec-b.sec);
         if(scHits.length)hitsHtml='<div class="db-hits">'+scHits.map(h=>makeHitRow(h,'')).join('')+'</div>';
       }else{
         const allRows=[
           ...(_searchMode!=='chat'?trData.map(t=>({sec:t.sec,txt:t.text,vid:_vid})):[]),
-          ...(_searchMode!=='tr'?chatData.map(c=>({sec:c.sec,rawMsg:c.message,uname:c.username,txt:'@'+c.username+' '+_renderMsg(c.message),vid:_vid})):[]),
+          ...(_searchMode!=='tr'?chatData.filter(c=>_searchMode!=='chat'||!_isSC(c)).map(c=>_chatHit(c,_vid)):[]),
         ].sort((a,b)=>a.sec-b.sec);
         if(allRows.length)hitsHtml='<div class="db-hits">'+allRows.map(h=>makeHitRow(h,'')).join('')+'</div>';
       }
