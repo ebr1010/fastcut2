@@ -692,7 +692,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.15.1</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.16.0</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -6005,6 +6005,7 @@ function _directImportStreamerData(data){
     if(item.frequentWords)p.frequentWords=item.frequentWords;
     if(item.profile)p.profile=item.profile;
     if(item.method)p.method=item.method;
+    if(item.impression)p.impression=item.impression;
     p.updatedAt=new Date().toISOString();
     if(!profiles[item.tag]._active)profiles[item.tag]._active=period;
     count++;
@@ -6254,6 +6255,11 @@ function openStreamerDetail(tag){
       const ph=+h.perHour||0;
       return `<div><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-size:13px;font-weight:800;color:#e9d5ff">${esc(h.phrase||'')}</span>${h.count!=null?`<span style="font-size:10px;color:#94a3b8">${Number(h.count).toLocaleString()}回${ph?' · '+ph+'回/時':''}${h.streams?' · '+h.streams+'本の配信':''}</span>`:''}${h.vsOthers?`<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(167,139,250,.15);color:#c4b5fd">${esc(h.vsOthers)}</span>`:''}</div>${ph?`<div style="height:4px;background:rgba(255,255,255,.08);border-radius:2px;margin:3px 0;overflow:hidden"><div style="width:${Math.max(2,ph/max*100)}%;height:100%;background:#a78bfa"></div></div>`:''}${h.note?`<div style="font-size:11.5px;color:var(--t1);line-height:1.6">${esc(h.note)}</div>`:''}</div>`;}).join('')}</div></div>`;
   };
+  // 🎤 モノマネのポイント（項目名と説明）
+  const _spImpressionBlock=arr=>{
+    if(!Array.isArray(arr)||!arr.length)return '';
+    return `<div class="sp-modal-section"><div class="sp-modal-section-label">🎤 モノマネのポイント</div><div style="font-size:10px;color:#94a3b8;margin-top:2px">口癖・頻出ワードの集計をもとにしたまとめ</div><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">${arr.map(x=>`<div style="display:flex;gap:8px;font-size:12px;line-height:1.6"><span style="flex-shrink:0;width:92px;color:#fcd34d;font-weight:700">${esc(x.point||'')}</span><span style="color:var(--t0);white-space:pre-wrap">${esc(x.text||'')}</span></div>`).join('')}</div></div>`;
+  };
   const isPrivS=_isPrivate('s_'+tag);
   const privPlaceholderS=`<div style="padding:14px;text-align:center;font-size:12px;color:#f59e0b;border:1px dashed rgba(245,158,11,.4);border-radius:6px;background:rgba(245,158,11,.06)">🔒 このプロファイルは非公開に設定されています<br><span style="font-size:11px;color:#94a3b8">プロファイル管理タブで公開/非公開を切り替えられます</span></div>`;
   const html=`<div class="sp-modal-hd">
@@ -6275,6 +6281,7 @@ function openStreamerDetail(tag){
       ${isPrivS?privPlaceholderS:''}
       ${!isPrivS?_spProfileBlock(prof.profile):''}
       ${!isPrivS?_spHabitsBlock(prof.verbalHabits):''}
+      ${!isPrivS?_spImpressionBlock(prof.impression):''}
       ${!isPrivS?_spWordsBlock(prof.frequentWords):''}
       ${!isPrivS&&prof.personalityDetail?`<div class="sp-modal-section"><div class="sp-modal-section-label">🎭 性格詳細</div><div class="sp-modal-deep">${esc(prof.personalityDetail)}</div></div>`:''}
       ${!isPrivS&&prof.analysis?`<div class="sp-modal-section"><div class="sp-modal-section-label">📋 性格・特徴解析</div><div class="sp-modal-analysis">${esc(prof.analysis)}</div></div>`:''}
@@ -6542,6 +6549,7 @@ function importStreamerAnalysis(){
     if(item.frequentWords)p.frequentWords=item.frequentWords;
     if(item.profile)p.profile=item.profile;
     if(item.method)p.method=item.method;
+    if(item.impression)p.impression=item.impression;
     p.updatedAt=new Date().toISOString();
     if(!profiles[item.tag]._active)profiles[item.tag]._active=period;
     count++;
