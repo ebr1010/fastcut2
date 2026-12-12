@@ -692,7 +692,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.14.1</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.15.0</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -6002,6 +6002,7 @@ function _directImportStreamerData(data){
     if(item.dislikedCommentStyles)p.dislikedCommentStyles=item.dislikedCommentStyles;
     if(item.vtuberAdvice)p.vtuberAdvice=item.vtuberAdvice;
     if(item.verbalHabits)p.verbalHabits=item.verbalHabits;
+    if(item.frequentWords)p.frequentWords=item.frequentWords;
     if(item.profile)p.profile=item.profile;
     if(item.method)p.method=item.method;
     p.updatedAt=new Date().toISOString();
@@ -6022,8 +6023,10 @@ async function _autoSyncFromData(force){
     const files=(manifest.files||[]).filter(f=>f!=='manifest.json');
     const synced=(()=>{try{return new Set(JSON.parse(localStorage.getItem('fc_synced_files')||'[]'));}catch{return new Set();}})();
     let vCount=0,sCount=0,wCount=0;
+    const vers=manifest.versions||{};
+    const _key=f=>vers[f]?f+'@'+vers[f]:f;
     for(const fname of files){
-      if(!force&&synced.has(fname))continue;
+      if(!force&&synced.has(_key(fname)))continue;
       try{
         const r=await fetch(base+'data/'+fname,{cache:'no-store'});
         if(!r.ok)continue;
@@ -6038,7 +6041,7 @@ async function _autoSyncFromData(force){
           _doImportWordReaction(data,{textContent:''});
           wCount+=Math.max(0,_loadWordReactions().length-before);
         }
-        synced.add(fname);
+        synced.add(_key(fname));
       }catch(e){console.warn('[sync] skip:',fname,e);}
     }
     try{localStorage.setItem('fc_synced_files',JSON.stringify([...synced]));}catch{}
@@ -6236,6 +6239,13 @@ function openStreamerDetail(tag){
     if(!ent.length)return '';
     return `<div class="sp-modal-section"><div class="sp-modal-section-label">🪪 プロフィール</div><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">${ent.map(([k,v])=>`<div style="display:flex;gap:8px;font-size:12px;line-height:1.6"><span style="flex-shrink:0;width:92px;color:#c4b5fd;font-weight:700">${esc(k)}</span><span style="color:var(--t0);white-space:pre-wrap">${esc(Array.isArray(v)?v.join('、'):String(v))}</span></div>`).join('')}</div></div>`;
   };
+  // 🔤 頻出ワード（よく出る言葉・話題。種類ごとにまとめる）
+  const _spWordsBlock=arr=>{
+    if(!Array.isArray(arr)||!arr.length)return '';
+    const groups={};for(const w of arr){const c=w.category||'その他';(groups[c]=groups[c]||[]).push(w);}
+    const max=Math.max(...arr.map(w=>+w.perHour||0),1);
+    return `<div class="sp-modal-section"><div class="sp-modal-section-label">🔤 頻出ワード</div><div style="font-size:10px;color:#94a3b8;margin-top:2px">よく出る言葉・話題（口癖＝言い方のくせ とは別）</div>${Object.entries(groups).map(([cat,ws])=>`<div style="margin-top:8px"><div style="font-size:11px;font-weight:700;color:#c4b5fd;margin-bottom:4px">${esc(cat)}</div><div style="display:flex;flex-direction:column;gap:5px">${ws.map(w=>{const ph=+w.perHour||0;return `<div><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-size:12.5px;font-weight:800;color:#f0abfc">${esc(w.word||'')}</span>${w.count!=null?`<span style="font-size:10px;color:#94a3b8">${Number(w.count).toLocaleString()}回${ph?' · '+ph+'回/時':''}${w.streams?' · '+w.streams+'本の配信':''}</span>`:''}${w.vsOthers?`<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(240,171,252,.12);color:#f5d0fe">${esc(w.vsOthers)}</span>`:''}</div>${ph?`<div style="height:3px;background:rgba(255,255,255,.08);border-radius:2px;margin:2px 0;overflow:hidden"><div style="width:${Math.max(2,ph/max*100)}%;height:100%;background:#f0abfc"></div></div>`:''}${w.note?`<div style="font-size:11px;color:var(--t1);line-height:1.5">${esc(w.note)}</div>`:''}</div>`;}).join('')}</div></div>`).join('')}</div>`;
+  };
   // 🗣️ 口癖（言葉・回数・1時間あたり・他との比較・説明）
   const _spHabitsBlock=arr=>{
     if(!Array.isArray(arr)||!arr.length)return '';
@@ -6265,6 +6275,7 @@ function openStreamerDetail(tag){
       ${isPrivS?privPlaceholderS:''}
       ${!isPrivS?_spProfileBlock(prof.profile):''}
       ${!isPrivS?_spHabitsBlock(prof.verbalHabits):''}
+      ${!isPrivS?_spWordsBlock(prof.frequentWords):''}
       ${!isPrivS&&prof.personalityDetail?`<div class="sp-modal-section"><div class="sp-modal-section-label">🎭 性格詳細</div><div class="sp-modal-deep">${esc(prof.personalityDetail)}</div></div>`:''}
       ${!isPrivS&&prof.analysis?`<div class="sp-modal-section"><div class="sp-modal-section-label">📋 性格・特徴解析</div><div class="sp-modal-analysis">${esc(prof.analysis)}</div></div>`:''}
       ${!isPrivS&&prof.deepAnalysis?`<div class="sp-modal-section"><div class="sp-modal-section-label">🧠 深層分析</div><div class="sp-modal-deep">${esc(prof.deepAnalysis)}</div></div>`:''}
@@ -6528,6 +6539,7 @@ function importStreamerAnalysis(){
     if(item.dislikedCommentStyles)p.dislikedCommentStyles=item.dislikedCommentStyles;
     if(item.vtuberAdvice)p.vtuberAdvice=item.vtuberAdvice;
     if(item.verbalHabits)p.verbalHabits=item.verbalHabits;
+    if(item.frequentWords)p.frequentWords=item.frequentWords;
     if(item.profile)p.profile=item.profile;
     if(item.method)p.method=item.method;
     p.updatedAt=new Date().toISOString();
