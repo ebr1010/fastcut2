@@ -692,7 +692,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.13.2</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.14.0</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -6001,6 +6001,9 @@ function _directImportStreamerData(data){
     if(item.likedCommentStyles)p.likedCommentStyles=item.likedCommentStyles;
     if(item.dislikedCommentStyles)p.dislikedCommentStyles=item.dislikedCommentStyles;
     if(item.vtuberAdvice)p.vtuberAdvice=item.vtuberAdvice;
+    if(item.verbalHabits)p.verbalHabits=item.verbalHabits;
+    if(item.profile)p.profile=item.profile;
+    if(item.method)p.method=item.method;
     p.updatedAt=new Date().toISOString();
     if(!profiles[item.tag]._active)profiles[item.tag]._active=period;
     count++;
@@ -6217,6 +6220,21 @@ function openStreamerDetail(tag){
     if(!Array.isArray(arr)||!arr.length)return '';
     return `<div class="sp-modal-section"><div class="sp-modal-section-label">${icon} ${label}</div><ul style="margin:6px 0 0 16px;padding:0;display:flex;flex-direction:column;gap:4px">${arr.map(s=>`<li style="font-size:12px;color:var(--t0);line-height:1.5">${esc(s)}</li>`).join('')}</ul></div>`;
   };
+  // 🪪 プロフィール（項目名: 内容）
+  const _spProfileBlock=obj=>{
+    if(!obj||typeof obj!=='object')return '';
+    const ent=Object.entries(obj).filter(([,v])=>v);
+    if(!ent.length)return '';
+    return `<div class="sp-modal-section"><div class="sp-modal-section-label">🪪 プロフィール</div><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">${ent.map(([k,v])=>`<div style="display:flex;gap:8px;font-size:12px;line-height:1.6"><span style="flex-shrink:0;width:92px;color:#c4b5fd;font-weight:700">${esc(k)}</span><span style="color:var(--t0);white-space:pre-wrap">${esc(Array.isArray(v)?v.join('、'):String(v))}</span></div>`).join('')}</div></div>`;
+  };
+  // 🗣️ 口癖（言葉・回数・1時間あたり・他との比較・説明）
+  const _spHabitsBlock=arr=>{
+    if(!Array.isArray(arr)||!arr.length)return '';
+    const max=Math.max(...arr.map(h=>+h.perHour||0),1);
+    return `<div class="sp-modal-section"><div class="sp-modal-section-label">🗣️ 口癖</div><div style="display:flex;flex-direction:column;gap:8px;margin-top:6px">${arr.map(h=>{
+      const ph=+h.perHour||0;
+      return `<div><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-size:13px;font-weight:800;color:#e9d5ff">${esc(h.phrase||'')}</span>${h.count!=null?`<span style="font-size:10px;color:#94a3b8">${Number(h.count).toLocaleString()}回${ph?' · '+ph+'回/時':''}</span>`:''}${h.vsOthers?`<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(167,139,250,.15);color:#c4b5fd">${esc(h.vsOthers)}</span>`:''}</div>${ph?`<div style="height:4px;background:rgba(255,255,255,.08);border-radius:2px;margin:3px 0;overflow:hidden"><div style="width:${Math.max(2,ph/max*100)}%;height:100%;background:#a78bfa"></div></div>`:''}${h.note?`<div style="font-size:11.5px;color:var(--t1);line-height:1.6">${esc(h.note)}</div>`:''}</div>`;}).join('')}</div></div>`;
+  };
   const isPrivS=_isPrivate('s_'+tag);
   const privPlaceholderS=`<div style="padding:14px;text-align:center;font-size:12px;color:#f59e0b;border:1px dashed rgba(245,158,11,.4);border-radius:6px;background:rgba(245,158,11,.06)">🔒 このプロファイルは非公開に設定されています<br><span style="font-size:11px;color:#94a3b8">プロファイル管理タブで公開/非公開を切り替えられます</span></div>`;
   const html=`<div class="sp-modal-hd">
@@ -6236,6 +6254,8 @@ function openStreamerDetail(tag){
     </div>
     <div class="sp-modal-right">
       ${isPrivS?privPlaceholderS:''}
+      ${!isPrivS?_spProfileBlock(prof.profile):''}
+      ${!isPrivS?_spHabitsBlock(prof.verbalHabits):''}
       ${!isPrivS&&prof.personalityDetail?`<div class="sp-modal-section"><div class="sp-modal-section-label">🎭 性格詳細</div><div class="sp-modal-deep">${esc(prof.personalityDetail)}</div></div>`:''}
       ${!isPrivS&&prof.analysis?`<div class="sp-modal-section"><div class="sp-modal-section-label">📋 性格・特徴解析</div><div class="sp-modal-analysis">${esc(prof.analysis)}</div></div>`:''}
       ${!isPrivS&&prof.deepAnalysis?`<div class="sp-modal-section"><div class="sp-modal-section-label">🧠 深層分析</div><div class="sp-modal-deep">${esc(prof.deepAnalysis)}</div></div>`:''}
@@ -6497,6 +6517,9 @@ function importStreamerAnalysis(){
     if(item.likedCommentStyles)p.likedCommentStyles=item.likedCommentStyles;
     if(item.dislikedCommentStyles)p.dislikedCommentStyles=item.dislikedCommentStyles;
     if(item.vtuberAdvice)p.vtuberAdvice=item.vtuberAdvice;
+    if(item.verbalHabits)p.verbalHabits=item.verbalHabits;
+    if(item.profile)p.profile=item.profile;
+    if(item.method)p.method=item.method;
     p.updatedAt=new Date().toISOString();
     if(!profiles[item.tag]._active)profiles[item.tag]._active=period;
     count++;
