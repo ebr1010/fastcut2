@@ -692,7 +692,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.14.0</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.14.1</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -6110,6 +6110,15 @@ function _loadViewerProfiles(){
 function _loadStreamerProfilesRaw(){
   try{return JSON.parse(localStorage.getItem('fc_streamer_profiles')||'{}');}catch{return{};}
 }
+// 配信者プロフィールで最初に見せる期間：自分で期間を押していなければ、いちばん新しい解析（終わりの日付が最新・同じなら長い方）
+function _spActivePeriod(tag,entry){
+  const periods=Object.keys(entry||{}).filter(k=>k!=='_active');
+  if(!periods.length)return '全期間';
+  let manual={};try{manual=JSON.parse(localStorage.getItem('fc_streamer_active_manual')||'{}');}catch{}
+  if(manual[tag]&&entry._active&&entry[entry._active])return entry._active;
+  const end=k=>(k.split('〜')[1]||'0000'),start=k=>(k.split('〜')[0]||'9999');
+  return periods.slice().sort((a,b)=>end(b).localeCompare(end(a))||start(a).localeCompare(start(b)))[0];
+}
 function _loadStreamerProfiles(){
   try{
     const raw=JSON.parse(localStorage.getItem('fc_streamer_profiles')||'{}');
@@ -6117,7 +6126,7 @@ function _loadStreamerProfiles(){
     for(const[tag,entry]of Object.entries(raw)){
       if(!entry||typeof entry!=='object')continue;
       if('analysis' in entry||'scores' in entry){flat[tag]=entry;continue;}
-      const active=entry._active||Object.keys(entry).find(k=>k!=='_active')||'全期間';
+      const active=_spActivePeriod(tag,entry);
       flat[tag]=entry[active]||{};
     }
     return flat;
@@ -6196,7 +6205,7 @@ function openStreamerDetail(tag){
   } else {
     periods=Object.keys(rawEntry).filter(k=>k!=='_active').sort();
   }
-  const activePeriod=rawEntry._active||periods[0]||'全期間';
+  const activePeriod=('analysis' in rawEntry||'scores' in rawEntry)?'全期間':_spActivePeriod(tag,rawEntry);
   const prof=periods.length?('analysis' in rawEntry||'scores' in rawEntry?rawEntry:rawEntry[activePeriod]||{}):{};
   if(!prof||(!prof.analysis&&!prof.scores))return;
   const periodTabsHtml=periods.length>1
@@ -6275,6 +6284,7 @@ function switchStreamerPeriod(tag,period){
   if(!raw[tag])return;
   raw[tag]._active=period;
   try{localStorage.setItem('fc_streamer_profiles',JSON.stringify(raw));}catch{}
+  try{const m=JSON.parse(localStorage.getItem('fc_streamer_active_manual')||'{}');m[tag]=true;localStorage.setItem('fc_streamer_active_manual',JSON.stringify(m));}catch{}
   openStreamerDetail(tag);
 }
 
