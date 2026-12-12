@@ -692,7 +692,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.15.0</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.15.1</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -6250,9 +6250,9 @@ function openStreamerDetail(tag){
   const _spHabitsBlock=arr=>{
     if(!Array.isArray(arr)||!arr.length)return '';
     const max=Math.max(...arr.map(h=>+h.perHour||0),1);
-    return `<div class="sp-modal-section"><div class="sp-modal-section-label">🗣️ 口癖</div><div style="display:flex;flex-direction:column;gap:8px;margin-top:6px">${arr.map(h=>{
+    return `<div class="sp-modal-section"><div class="sp-modal-section-label">🗣️ 口癖</div><div style="font-size:10px;color:#94a3b8;margin-top:2px">その人らしい言い回し・言葉の重ね方・自分だけの言葉</div><div style="display:flex;flex-direction:column;gap:8px;margin-top:6px">${arr.map(h=>{
       const ph=+h.perHour||0;
-      return `<div><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-size:13px;font-weight:800;color:#e9d5ff">${esc(h.phrase||'')}</span>${h.count!=null?`<span style="font-size:10px;color:#94a3b8">${Number(h.count).toLocaleString()}回${ph?' · '+ph+'回/時':''}</span>`:''}${h.vsOthers?`<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(167,139,250,.15);color:#c4b5fd">${esc(h.vsOthers)}</span>`:''}</div>${ph?`<div style="height:4px;background:rgba(255,255,255,.08);border-radius:2px;margin:3px 0;overflow:hidden"><div style="width:${Math.max(2,ph/max*100)}%;height:100%;background:#a78bfa"></div></div>`:''}${h.note?`<div style="font-size:11.5px;color:var(--t1);line-height:1.6">${esc(h.note)}</div>`:''}</div>`;}).join('')}</div></div>`;
+      return `<div><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-size:13px;font-weight:800;color:#e9d5ff">${esc(h.phrase||'')}</span>${h.count!=null?`<span style="font-size:10px;color:#94a3b8">${Number(h.count).toLocaleString()}回${ph?' · '+ph+'回/時':''}${h.streams?' · '+h.streams+'本の配信':''}</span>`:''}${h.vsOthers?`<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(167,139,250,.15);color:#c4b5fd">${esc(h.vsOthers)}</span>`:''}</div>${ph?`<div style="height:4px;background:rgba(255,255,255,.08);border-radius:2px;margin:3px 0;overflow:hidden"><div style="width:${Math.max(2,ph/max*100)}%;height:100%;background:#a78bfa"></div></div>`:''}${h.note?`<div style="font-size:11.5px;color:var(--t1);line-height:1.6">${esc(h.note)}</div>`:''}</div>`;}).join('')}</div></div>`;
   };
   const isPrivS=_isPrivate('s_'+tag);
   const privPlaceholderS=`<div style="padding:14px;text-align:center;font-size:12px;color:#f59e0b;border:1px dashed rgba(245,158,11,.4);border-radius:6px;background:rgba(245,158,11,.06)">🔒 このプロファイルは非公開に設定されています<br><span style="font-size:11px;color:#94a3b8">プロファイル管理タブで公開/非公開を切り替えられます</span></div>`;
