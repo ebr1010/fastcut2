@@ -688,7 +688,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.12.51</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.13.0</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -855,6 +855,14 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 </div>
 
 <div id="view-db" style="display:none">
+  <div id="pend-box" style="display:none;margin:8px 12px;border:1px solid var(--acc,#7aa2ff);border-radius:8px;padding:8px 10px;background:rgba(122,162,255,.06)">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+      <b style="font-size:13px">📥 TimeNote 登録待ち <span id="pend-cnt"></span></b>
+      <span style="flex:1;font-size:11px;color:var(--t2)">YouTubeでTimeNoteの📥を押した動画です。配信番号は自動で入ります（直せます）。</span>
+      <button class="db-bar-btn" id="pend-all-btn" onclick="pendRegisterAll()">まとめて登録</button>
+    </div>
+    <div id="pend-list"></div>
+  </div>
   <div class="db-sticky-head" id="db-sticky-head">
   <div class="db-bar">
     <div class="db-search-group">
@@ -2482,6 +2490,106 @@ async function registerCurrentVideo(){
   }
 }
 
+// ─── TimeNote 登録待ち（YCS内製版） ───────────────────────────────────────────
+let _pending=[];
+const _CH_PREFIX={'@NovelTsukamoto-mo5tl':'TN','@Amekumo_Miiru':'AM','@塚本ぱるむ-l7l':'TP'};
+const _PREFIX_TAG={TN:'のべる',AM:'みいる',TP:'ぱるむ'};
+// 配信番号の自動採番：同じ種類の一覧（古い順）で、いちばん近い登録済みの番号から数える
+function pendSuggestEp(it){
+  const P=_CH_PREFIX[it.handle];
+  const pos=it.pos;
+  if(!P||!pos||!pos.catList?.length)return'';
+  const cat=pos.cat||'';
+  const re=cat?new RegExp('^'+P+'-'+cat+'-(\\d+)$'):new RegExp('^'+P+'(\\d+)$');
+  const byVid=new Map(_dbCache.filter(r=>r.videoId).map(r=>[r.videoId,r.episodeNum||'']));
+  const L=pos.catList,last=L.length-1;
+  let n=L.length;
+  for(let i=last-1;i>=0;i--){
+    const m=(byVid.get(L[i])||'').match(re);
+    if(m){n=parseInt(m[1],10)+(last-i);break;}
+  }
+  const num=n<10?'0'+n:String(n);
+  return cat?P+'-'+cat+'-'+num:P+num;
+}
+function renderPending(){
+  const box=document.getElementById('pend-box');
+  if(!box)return;
+  if(!_pending.length){box.style.display='none';return;}
+  box.style.display='';
+  document.getElementById('pend-cnt').textContent='（'+_pending.length+'件）';
+  const have=new Set(_dbCache.map(r=>r.videoId).filter(Boolean));
+  document.getElementById('pend-list').innerHTML=_pending.map((it,i)=>{
+    const ex=have.has(it.videoId);
+    const ep=it._ep!=null?it._ep:pendSuggestEp(it);
+    if(_dbCache.length)it._ep=ep; // DB読込前は確定させない
+    return '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px solid var(--bdr,#333);font-size:12px">'
+      +'<input class="fi pend-ep" data-vid="'+esc(it.videoId)+'" style="width:110px;padding:3px 6px" value="'+esc(ep)+'" oninput="_pending['+i+']._ep=this.value.trim()" placeholder="配信番号">'
+      +'<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(it.title)+'">'+esc(it.title)+'</span>'
+      +'<span style="color:var(--t2);white-space:nowrap">'+esc((it.streamStart||'').replace('T',' ').slice(0,16))+'</span>'
+      +'<span style="color:var(--t2);white-space:nowrap">💬'+(it.chatData||[]).length+' 📝'+(it.trData||[]).length+'</span>'
+      +(ex?'<span style="color:#e0b04a;white-space:nowrap">登録済み</span><button class="db-bar-btn" onclick="pendRegister('+i+',true)" title="コメントと文字起こしを取得したものに置き換えます">置き換え</button>'
+          :'<button class="db-bar-btn" onclick="pendRegister('+i+')">登録</button>')
+      +'<button class="db-bar-btn" onclick="pendDiscard('+i+')" title="登録待ちから外す">✕</button>'
+      +'</div>';
+  }).join('');
+}
+function _pendDone(vid){
+  window.dispatchEvent(new CustomEvent('ynp-pending-done',{detail:{videoId:vid}}));
+  _pending=_pending.filter(x=>x.videoId!==vid);
+}
+async function pendRegister(i,replace,quiet){
+  const it=_pending[i];if(!it)return false;
+  const inp=[...document.querySelectorAll('#pend-list .pend-ep')].find(x=>x.dataset.vid===it.videoId);
+  if(inp)it._ep=inp.value.trim();
+  const ep=(it._ep||'').trim();
+  const chatData=(it.chatData||[]).map(c=>({sec:c.sec,username:c.username,message:c.message,donated:c.donated??null}));
+  const trData=(it.trData||[]).map(t=>({sec:t.sec,text:t.text}));
+  try{
+    const old=_dbCache.find(r=>r.videoId===it.videoId);
+    if(old){
+      if(!replace){toast('すでに登録済みです','wrn');return false;}
+      await dbUpdate(old.id,{chatData,trData,streamStart:old.streamStart||it.streamStart,episodeNum:old.episodeNum||ep});
+    }else{
+      if(!ep&&!confirm('配信番号が空です。このまま登録しますか？'))return false;
+      await dbAdd({
+        episodeNum:ep,title:it.title,videoId:it.videoId,videoUrl:it.videoUrl,
+        streamStart:it.streamStart,chatData,trData,tnotes:'',
+        registeredAt:new Date().toISOString(),syncId:crypto.randomUUID(),
+        mainTag:_PREFIX_TAG[_CH_PREFIX[it.handle]]||null,
+      });
+    }
+    _pendDone(it.videoId);
+    _dbCache=await dbAll();
+    if(!quiet){
+      toast((old?'置き換えました: ':'登録しました: ')+(ep||it.title),'ok');
+      renderPending();
+      renderDB(applyTagFilter(sortedCache()),document.getElementById('db-q').value.trim(),getAcctSearch());
+      ghSync(true);
+    }
+    return true;
+  }catch(e){toast('登録失敗: '+_jpErr(e),'err');return false;}
+}
+async function pendRegisterAll(){
+  const have=new Set(_dbCache.map(r=>r.videoId).filter(Boolean));
+  document.querySelectorAll('#pend-list .pend-ep').forEach(inp=>{const it=_pending.find(x=>x.videoId===inp.dataset.vid);if(it)it._ep=inp.value.trim();});
+  const targets=_pending.filter(it=>!have.has(it.videoId)&&(it._ep||'').trim());
+  if(!targets.length){toast('登録できるものがありません（配信番号が空か、登録済み）','wrn');return;}
+  if(!confirm(targets.length+'件をまとめて登録します。\n'+targets.map(t=>t._ep+'  '+t.title.slice(0,40)).join('\n')))return;
+  let ok=0;
+  for(const it of targets){
+    if(await pendRegister(_pending.indexOf(it),false,true))ok++;
+  }
+  toast(ok+'件を登録しました','ok');
+  renderPending();
+  renderDB(applyTagFilter(sortedCache()),document.getElementById('db-q').value.trim(),getAcctSearch());
+  ghSync(true);
+}
+function pendDiscard(i){
+  const it=_pending[i];if(!it)return;
+  if(!confirm('登録待ちから外しますか？\n'+it.title))return;
+  _pendDone(it.videoId);renderPending();
+}
+
 let _dbCache=[];
 let _dbSort='stream';
 let _expandedCards=new Set(); // チャット・音声展開中のid集合
@@ -3136,6 +3244,7 @@ function makeHitRow(h,kw){
 }
 
 function renderDB(records,q,acct){
+  try{renderPending();}catch{}
   acct=acct||'';
   const grid=document.getElementById('db-grid');
   const ql=q.toLowerCase();
@@ -7129,6 +7238,12 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(_dbCache.length>0){
       renderDB(applyTagFilter(sortedCache()),document.getElementById('db-q').value.trim(),getAcctSearch());
     }
+  });
+
+  // TimeNote 📥（YCS内製版）で取得した登録待ち
+  window.addEventListener('ynp-pending',(e)=>{
+    _pending=(e.detail?.items||[]).sort((a,b)=>(a.streamStart||'').localeCompare(b.streamStart||''));
+    renderPending();
   });
 
   safe('AutoSync',()=>_autoSyncFromData(false));
