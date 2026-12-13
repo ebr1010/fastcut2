@@ -692,7 +692,7 @@ mark{background:rgba(185,24,40,0.25);color:var(--r1);border-radius:1px;padding:0
 <body>
 
 <header>
-  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.16.0</span></div>
+  <div class="logo-txt">FAST<span>CUT</span><span class="logo-ver">v2.16.1</span></div>
   <div class="tab-bar">
     <button class="tab active" id="tab-analyze">解析</button>
     <button class="tab" id="tab-db">データベース</button>
@@ -2309,9 +2309,12 @@ function setupSliders(){
 
 // ─── §19 INDEXEDDB ────────────────────────────────────────────────────────────
 let _db=null;
+let _dbOpening=null;
 
+// iOS などで裏で接続が切られたら _db を捨て、次の読み書きで開き直す
 function openDB(){
-  return new Promise((res,rej)=>{
+  if(_dbOpening)return _dbOpening;
+  _dbOpening=new Promise((res,rej)=>{
     const req=indexedDB.open('fastcut_db',2);
     req.onupgradeneeded=e=>{
       const db=e.target.result;
@@ -2322,68 +2325,82 @@ function openDB(){
         db.createObjectStore('settings',{keyPath:'key'});
       }
     };
-    req.onsuccess=e=>{_db=e.target.result;res(_db);};
-    req.onerror=e=>rej(e.target.error);
+    req.onsuccess=e=>{
+      const db=e.target.result;
+      db.onclose=()=>{if(_db===db)_db=null;};
+      db.onversionchange=()=>{try{db.close();}catch{}if(_db===db)_db=null;};
+      _db=db;_dbOpening=null;res(db);
+    };
+    req.onerror=e=>{_dbOpening=null;rej(e.target.error);};
+    req.onblocked=()=>{};
   });
+  return _dbOpening;
 }
 
-function dbGetSetting(key){
-  return new Promise((res)=>{
-    if(!_db){res(null);return;}
-    try{
-      const tx=_db.transaction('settings','readonly');
+// 使える接続でトランザクションを作る。閉じかけていたら1回だけ開き直して作り直す
+async function _dbTx(stores,mode){
+  for(let i=0;i<2;i++){
+    const db=_db||await openDB();
+    try{return db.transaction(stores,mode);}
+    catch(e){
+      if(e&&(e.name==='InvalidStateError'||/clos/i.test(e.message||''))&&i===0){
+        try{db.close();}catch{}
+        if(_db===db)_db=null;
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+async function dbGetSetting(key){
+  try{
+    const tx=await _dbTx('settings','readonly');
+    return await new Promise(res=>{
       const req=tx.objectStore('settings').get(key);
       req.onsuccess=()=>res(req.result?req.result.value:null);
       req.onerror=()=>res(null);
-    }catch{res(null);}
-  });
+    });
+  }catch{return null;}
 }
 
 function dbPutSetting(key,value){
-  if(!_db)return;
-  try{
-    const tx=_db.transaction('settings','readwrite');
+  return _dbTx('settings','readwrite').then(tx=>{
     tx.objectStore('settings').put({key,value});
-  }catch{}
+  }).catch(e=>console.warn('[idb] setting save failed:',key,e));
 }
 
-function dbAll(){
+// 読めなかったときは空配列ではなくエラーにする（空データで同期・上書きしないため）
+async function dbAll(){
+  const tx=await _dbTx('videos','readonly');
   return new Promise((res,rej)=>{
-    if(!_db){res([]);return;}
-    const tx=_db.transaction('videos','readonly');
-    const store=tx.objectStore('videos');
-    const req=store.getAll();
+    const req=tx.objectStore('videos').getAll();
     req.onsuccess=()=>res(req.result);
     req.onerror=e=>rej(e.target.error);
   });
 }
 
-function dbAdd(record){
+async function dbAdd(record){
+  const tx=await _dbTx('videos','readwrite');
   return new Promise((res,rej)=>{
-    if(!_db){rej(new Error('DB not open'));return;}
-    const tx=_db.transaction('videos','readwrite');
-    const store=tx.objectStore('videos');
-    const req=store.add(record);
+    const req=tx.objectStore('videos').add(record);
     req.onsuccess=()=>res(req.result);
     req.onerror=e=>rej(e.target.error);
   });
 }
 
-function dbDel(id){
+async function dbDel(id){
+  const tx=await _dbTx('videos','readwrite');
   return new Promise((res,rej)=>{
-    if(!_db){rej(new Error('DB not open'));return;}
-    const tx=_db.transaction('videos','readwrite');
-    const store=tx.objectStore('videos');
-    const req=store.delete(id);
+    const req=tx.objectStore('videos').delete(id);
     req.onsuccess=()=>res();
     req.onerror=e=>rej(e.target.error);
   });
 }
 
-function dbUpdate(id,changes){
+async function dbUpdate(id,changes){
+  const tx=await _dbTx('videos','readwrite');
   return new Promise((res,rej)=>{
-    if(!_db){rej(new Error('DB not open'));return;}
-    const tx=_db.transaction('videos','readwrite');
     const store=tx.objectStore('videos');
     const req=store.get(id);
     req.onsuccess=()=>{
@@ -2396,13 +2413,14 @@ function dbUpdate(id,changes){
 }
 
 // 複数レコードのフィールドを1トランザクションで一括更新
-function dbPatchMany(patches){ // [{id, changes}]
+async function dbPatchMany(patches){ // [{id, changes}]
+  if(!patches.length)return;
+  const tx=await _dbTx('videos','readwrite');
   return new Promise((res,rej)=>{
-    if(!_db||!patches.length){res();return;}
-    const tx=_db.transaction('videos','readwrite');
     const store=tx.objectStore('videos');
     tx.oncomplete=()=>res();
     tx.onerror=e=>rej(e.target.error);
+    tx.onabort=()=>rej(new Error('IDB abort'));
     for(const {id,changes} of patches){
       const req=store.get(id);
       req.onsuccess=()=>store.put({...req.result,...changes});
@@ -2410,11 +2428,10 @@ function dbPatchMany(patches){ // [{id, changes}]
   });
 }
 
-function dbAddMany(records){
+async function dbAddMany(records){
+  if(!records.length)return;
+  const tx=await _dbTx('videos','readwrite');
   return new Promise((res,rej)=>{
-    if(!_db){rej(new Error('DB not open'));return;}
-    if(!records.length){res();return;}
-    const tx=_db.transaction('videos','readwrite');
     const store=tx.objectStore('videos');
     for(const r of records){
       const rec={...r};delete rec.id;
@@ -2521,7 +2538,7 @@ function renderPending(){
   if(!box)return;
   if(!_pending.length){box.style.display='none';return;}
   // 登録済み一覧（_dbCache）は データベースタブを開くまで空。番号の計算と二重登録チェックに必要なので先に読む
-  if(!_dbCache.length&&_db){
+  if(!_dbCache.length){
     if(!_pendDbLoading){_pendDbLoading=true;dbAll().then(a=>{_dbCache=a;_pendDbLoading=false;renderPending();}).catch(()=>{_pendDbLoading=false;});}
     box.style.display='';document.getElementById('pend-cnt').textContent='（'+_pending.length+'件・登録済み一覧を読込中…）';
     document.getElementById('pend-list').innerHTML='';return;
